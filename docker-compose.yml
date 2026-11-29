@@ -1,8 +1,11 @@
-version: '3.8'
+version: '3.9'
 services:
   postgres:
     image: postgres:16-alpine
-    env_file: .env
+    environment:
+      POSTGRES_DB: ecom
+      POSTGRES_USER: ecom_user
+      POSTGRES_PASSWORD: changeme
     ports:
       - "5432:5432"
     volumes:
@@ -14,11 +17,14 @@ services:
       retries: 5
       start_period: 10s
   api:
-    image: ghcr.io/ashishpawar11111/ecom-api:head
+    build: ./api
     ports:
       - "3000:3000"
-    env_file: .env
     environment:
+      DB_HOST: postgres
+      DB_NAME: ecom
+      DB_USER: ecom_user
+      DB_PASSWORD: changeme
       PORT: 3000
     depends_on:
       postgres:

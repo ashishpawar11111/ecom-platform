@@ -1,18 +1,6 @@
 {
-  "nginx_public_ip": {
-    "value": "198.51.100.25"
-  },
-  "nginx_public_dns": {
-    "value": "ec2-198-51-100-25.compute-1.amazonaws.com"
-  },
-  "nginx_private_ip": {
-    "value": "10.1.1.20"
-  },
-  "app_private_ips": {
-    "value": ["10.1.2.10", "10.1.2.11"]
-  },
-  "app_private_dns": {
-    "value": ["ip-10-1-2-10.ec2.internal", "ip-10-1-2-11.ec2.internal"]
+  "api_private_ips": {
+    "value": ["10.0.1.10", "10.0.1.11"]
   },
   "db_endpoint": {
     "value": "dev-ecom-db.xxxx.us-east-1.rds.amazonaws.com"
@@ -20,13 +8,7 @@
   "db_port": {
     "value": 5432
   },
-  "db_name": {
-    "value": "appdb"
-  },
-  "db_master_username": {
-    "value": "appuser"
-  },
-  "db_master_user_secret_arn": {
-    "value": "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!db-example"
+  "vpc_id": {
+    "value": "vpc-0abc123def456"
   }
 }
