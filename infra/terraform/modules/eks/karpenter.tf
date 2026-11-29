@@ -34,7 +34,7 @@ resource "helm_release" "karpenter" {
     value = aws_eks_cluster.main.name
   }
   set {
-    name  = "serviceAccount.annotations.eks\\.amazonaws\\.com/role-arn"
+    name  = "serviceAccount.annotations.eks\.amazonaws\.com/role-arn"
     value = module.karpenter_irsa.iam_role_arn
   }
 }

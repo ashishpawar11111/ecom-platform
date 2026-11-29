@@ -1,7 +1,7 @@
 # infra/terraform/backends/dynamodb.tf
 
 resource "aws_dynamodb_table" "terraform_locks" {
-  name         = var.lock_table_name
+  name         = "ecom-terraform-locks"
   billing_mode = "PAY_PER_REQUEST"
   hash_key     = "LockID"
 
