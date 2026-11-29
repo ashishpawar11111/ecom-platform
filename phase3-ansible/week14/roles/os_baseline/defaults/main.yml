@@ -1,0 +1,5 @@
+---
+os_baseline_sysctl_name: net.ipv4.tcp_syncookies
+os_baseline_sysctl_value: "1"
+os_baseline_limits_path: /etc/security/limits.d/90-ecom-platform.conf
+os_baseline_nofile_limit: 65536

@@ -10,5 +10,5 @@ terraform {
 
   # Values are deliberately supplied by -backend-config. This prevents an
   # accidental local backend if an environment has not been initialized.
-  backend "s3" {}
+  /*backend "s3" {}*/
 }

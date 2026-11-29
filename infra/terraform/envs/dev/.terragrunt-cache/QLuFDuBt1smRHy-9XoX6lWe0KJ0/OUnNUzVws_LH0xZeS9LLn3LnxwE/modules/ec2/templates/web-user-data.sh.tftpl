@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+exec > >(tee /var/log/ecom-web-bootstrap.log | logger -t ecom-web-bootstrap -s 2>/dev/console) 2>&1
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y ca-certificates curl git
+curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+apt-get install -y nodejs
+
+id -u ecom >/dev/null 2>&1 || useradd --system --create-home --shell /usr/sbin/nologin ecom
+install -d -o ecom -g ecom /opt/ecom-platform
+runuser -u ecom -- git clone "${app_repository_url}" /opt/ecom-platform
+runuser -u ecom -- git -C /opt/ecom-platform checkout "${app_git_ref}"
+runuser -u ecom -- npm ci --prefix /opt/ecom-platform/frontend
+runuser -u ecom -- npm run build --prefix /opt/ecom-platform/frontend
+test -s /opt/ecom-platform/frontend/dist/index.html
+
+mkdir -p /etc/nginx/sites-available /etc/nginx/sites-enabled
+cat >/etc/nginx/sites-available/ecom <<EOF
+upstream ecom_api {
+${api_upstream_servers}
+    keepalive 16;
+}
+
+server {
+    listen 80 default_server;
+    server_name ${nginx_server_name};
+
+    root /opt/ecom-platform/frontend/dist;
+    index index.html;
+
+    location = /health {
+        proxy_pass http://ecom_api/health;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+    }
+
+    location /api/ {
+        proxy_pass http://ecom_api;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+
+    location / {
+        try_files \$uri \$uri/ /index.html;
+    }
+}
+EOF
+
+# Prevent the nginx package from starting its stock welcome site while it is
+# being installed. Start nginx only after the application site is configured.
+cat >/usr/sbin/policy-rc.d <<'POLICY'
+#!/bin/sh
+exit 101
+POLICY
+chmod 0755 /usr/sbin/policy-rc.d
+trap 'rm -f /usr/sbin/policy-rc.d' EXIT
+apt-get install -y nginx
+
+rm -f /etc/nginx/sites-enabled/default
+ln -sfn /etc/nginx/sites-available/ecom /etc/nginx/sites-enabled/ecom
+nginx -t
+systemctl enable --now nginx

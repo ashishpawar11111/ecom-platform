@@ -1,4 +1,12 @@
 const { Pool } = require('pg');
+const fs = require('node:fs');
+
+const ssl = process.env.DB_SSL_CA
+  ? {
+      ca: fs.readFileSync(process.env.DB_SSL_CA, 'utf8'),
+      rejectUnauthorized: true,
+    }
+  : undefined;
 
 const pool = new Pool({
   host: process.env.DB_HOST || 'localhost',
@@ -6,6 +14,7 @@ const pool = new Pool({
   user: process.env.DB_USER || 'ecom_user',
   password: process.env.DB_PASSWORD || 'changeme',
   port: parseInt(process.env.DB_PORT || '5432'),
+  ssl,
   max: 20,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 2000,

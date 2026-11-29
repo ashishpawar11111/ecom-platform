@@ -8,13 +8,14 @@ apt-get update
 apt-get install -y ca-certificates curl git jq awscli
 curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
 apt-get install -y nodejs
+curl -fsSL https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -o /etc/ssl/certs/rds-global-bundle.pem
+chmod 0644 /etc/ssl/certs/rds-global-bundle.pem
 
 id -u ecom >/dev/null 2>&1 || useradd --system --create-home --shell /usr/sbin/nologin ecom
 install -d -o ecom -g ecom /opt/ecom-platform
 
-git clone "${app_repository_url}" /opt/ecom-platform
-git -C /opt/ecom-platform checkout "${app_git_ref}"
-chown -R ecom:ecom /opt/ecom-platform
+runuser -u ecom -- git clone "${app_repository_url}" /opt/ecom-platform
+runuser -u ecom -- git -C /opt/ecom-platform checkout "${app_git_ref}"
 
 runuser -u ecom -- npm ci --omit=dev --prefix /opt/ecom-platform/api
 
@@ -36,6 +37,7 @@ db_password=$(jq -er '.password' <<<"$secret_json")
   printf 'DB_HOST=%s\n' "${db_endpoint}"
   printf 'DB_PORT=%s\n' "${db_port}"
   printf 'DB_NAME=%s\n' "${db_name}"
+  printf 'DB_SSL_CA=/etc/ssl/certs/rds-global-bundle.pem\n'
   printf 'DB_USER=%q\n' "$db_user"
   printf 'DB_PASSWORD=%q\n' "$db_password"
 } >/etc/ecom-api.env

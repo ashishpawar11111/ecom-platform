@@ -150,6 +150,7 @@ resource "aws_instance" "app" {
   associate_public_ip_address = false
   key_name                    = var.key_name
   iam_instance_profile        = local.app_profile_name
+  user_data_replace_on_change = true
 
   user_data = templatefile("${path.module}/templates/app-user-data.sh.tftpl", {
     app_repository_url = var.app_repository_url
@@ -185,12 +186,13 @@ resource "aws_instance" "app" {
 }
 
 resource "aws_instance" "web" {
-  ami                    = local.image_id
-  instance_type          = var.web_instance_type
-  subnet_id              = var.public_subnet_ids[0]
-  vpc_security_group_ids = [aws_security_group.web.id]
-  key_name               = var.key_name
-  iam_instance_profile   = local.web_profile_name
+  ami                         = local.image_id
+  instance_type               = var.web_instance_type
+  subnet_id                   = var.public_subnet_ids[0]
+  vpc_security_group_ids      = [aws_security_group.web.id]
+  key_name                    = var.key_name
+  iam_instance_profile        = local.web_profile_name
+  user_data_replace_on_change = true
 
   user_data = templatefile("${path.module}/templates/web-user-data.sh.tftpl", {
     app_repository_url   = var.app_repository_url
