@@ -1,0 +1,17 @@
+resource "aws_instance" "app_server" {
+  ami                    = "ami-0ec10929233384c7f"
+  instance_type          = "t2.medium"
+  subnet_id              = var.private_subnets[0]
+  vpc_security_group_ids = [var.ec2_security_group_id]
+  key_name               = "demoec"
+
+  root_block_device {
+    volume_size           = 30
+    volume_type           = "gp3"
+    delete_on_termination = true
+  }
+
+  tags = merge(var.common_tags, {
+    Name = "ExampleAppServerInstance"
+  })
+}

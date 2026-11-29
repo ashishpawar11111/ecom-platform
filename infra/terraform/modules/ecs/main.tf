@@ -28,10 +28,10 @@ resource "aws_ecs_task_definition" "api" {
     }]
     environment = [
       { name = "NODE_ENV", value = var.env },
-      { name = "PORT",     value = "3000" },
+      { name = "PORT", value = "3000" },
     ]
     secrets = [
-      { name = "DB_HOST",     valueFrom = "${var.db_secret_arn}:host::" },
+      { name = "DB_HOST", valueFrom = "${var.db_secret_arn}:host::" },
       { name = "DB_PASSWORD", valueFrom = "${var.db_secret_arn}:password::" },
     ]
     logConfiguration = {
