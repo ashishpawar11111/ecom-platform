@@ -147,6 +147,9 @@ node_modules/
 *.tfstate
 *.tfstate.backup
 .terraform/
+*.tfplan
+backend.*.hcl
+infra/ansible/inventory/tf_outputs.json
 .DS_Store
 dist/
 coverage/
@@ -154,3 +157,7 @@ __pycache__/
 *.pyc
 .vault_pass
 kubeconfig
+
+# Private keys must never be committed. Existing exposed keys must be rotated.
+*.pem
+*.key
