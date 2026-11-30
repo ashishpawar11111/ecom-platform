@@ -1,4 +1,3 @@
-version: '3.8'
 services:
   postgres:
     image: postgres:16-alpine
@@ -14,7 +13,8 @@ services:
       retries: 5
       start_period: 10s
   api:
-    image: ghcr.io/ashishpawar11111/ecom-api:head
+    build: ./api
+    image: ecom-platform-api:local
     ports:
       - "3000:3000"
     env_file: .env
