@@ -14,7 +14,7 @@ admin_cidr_blocks = []
 
 # Replace with the URL of the repository that contains this application.
 app_repository_url = "https://github.com/ashishpawar11111/ecom-platform.git"
-app_git_ref        = "main"
+app_git_ref        = "d8cd926c953800ab8cd6a54fe4fc27a0dfbdcbb3"
 domain_name        = null
 
 web_instance_type  = "t3.micro"
