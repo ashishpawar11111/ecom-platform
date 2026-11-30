@@ -34,7 +34,7 @@ This production-style setup builds the API and frontend from this checkout and s
 ```bash
 git clone https://github.com/ashishpawar11111/ecom-platform.git
 cd ecom-platform
-cp .env.example .env
+sudo cp .env.example .env
 ```
 
 Edit `.env` and replace both password placeholders with the same strong value. Then build and start the stack:

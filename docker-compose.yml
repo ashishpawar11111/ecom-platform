@@ -14,7 +14,7 @@ services:
       start_period: 10s
   api:
     build: ./api
-    image: ecom-platform-api:local
+    image: ${API_IMAGE:-ecom-platform-api:local}
     ports:
       - "3000:3000"
     env_file: .env
