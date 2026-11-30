@@ -1,5 +1,4 @@
 # docker-compose.override.yml — dev overrides (auto-loaded)
-version: '3.8'
 services:
   api:
     command: node src/index.js

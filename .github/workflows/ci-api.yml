@@ -167,11 +167,19 @@ jobs:
             export GITHUB_REPOSITORY_OWNER="${{ github.repository_owner }}"
             export API_IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER}/ecom-api:${IMAGE_TAG}"
 
+            compose() {
+              sudo -n env \
+                IMAGE_TAG="$IMAGE_TAG" \
+                GITHUB_REPOSITORY_OWNER="$GITHUB_REPOSITORY_OWNER" \
+                API_IMAGE="$API_IMAGE" \
+                docker compose -f docker-compose.yml "$@"
+            }
+
             # Pull images
-            docker compose pull
+            compose pull
 
             # Deploy
-            docker compose up -d
+            compose up -d
 
             # Health check with retry
             sleep 15
@@ -189,8 +197,9 @@ jobs:
             # Rollback
             echo "Health check failed. Rolling back to $PREV_TAG"
             export IMAGE_TAG="$PREV_TAG"
-            docker compose pull
-            docker compose up -d
+            export API_IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER}/ecom-api:${IMAGE_TAG}"
+            compose pull
+            compose up -d
             exit 1
 
 
