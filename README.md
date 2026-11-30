@@ -74,6 +74,8 @@ Edit the root `.env` file and replace both password placeholders with the same s
 docker compose -f docker-compose.yml up -d --build
 ```
 
+The GitHub Actions deployment creates a protected `.env` with a random database password on the EC2 host during the first deployment, if no PostgreSQL data volume already exists. It preserves this file for later deployments. If a database volume exists but `.env` is missing, restore the original credentials before deploying so the app does not lose database access.
+
 Open `http://localhost/`. Nginx serves the built frontend on port `80` and proxies `/api/` and `/health` to the API. The API connects to the PostgreSQL container over the private Compose network. The API and PostgreSQL ports are published on the host for local diagnostics; on an EC2 host, do not allow inbound `3000` or `5432` in the security group.
 
 Verify the services and endpoints:

@@ -160,7 +160,45 @@ jobs:
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
             set -e
-            cd ecom-platform
+            APP_DIR="/home/ubuntu/ecom-platform"
+            REPOSITORY_URL="https://github.com/${{ github.repository }}.git"
+            DEPLOY_SHA="${{ github.sha }}"
+
+            if [ ! -d "$APP_DIR/.git" ]; then
+              if [ -e "$APP_DIR" ]; then
+                echo "Deployment path exists but is not a Git checkout: $APP_DIR"
+                exit 1
+              fi
+              git clone --no-checkout "$REPOSITORY_URL" "$APP_DIR"
+            fi
+
+            git -C "$APP_DIR" fetch --depth=1 origin "$DEPLOY_SHA"
+            git -C "$APP_DIR" checkout --force --detach "$DEPLOY_SHA"
+            cd "$APP_DIR"
+
+            if [ ! -f .env ]; then
+              if sudo -n docker volume inspect ecom-platform_pgdata >/dev/null 2>&1 || \
+                 sudo -n docker volume inspect pgdata >/dev/null 2>&1; then
+                echo "A PostgreSQL data volume exists but $APP_DIR/.env is missing. Restore the original database credentials before deploying."
+                exit 1
+              fi
+
+              DB_PASSWORD="$(openssl rand -hex 32)"
+              (
+                umask 077
+                printf '%s\n' \
+                  'DB_HOST=postgres' \
+                  'DB_PORT=5432' \
+                  'DB_NAME=ecom' \
+                  'DB_USER=ecom_user' \
+                  "DB_PASSWORD=$DB_PASSWORD" \
+                  'POSTGRES_DB=ecom' \
+                  'POSTGRES_USER=ecom_user' \
+                  "POSTGRES_PASSWORD=$DB_PASSWORD" > .env
+              )
+              unset DB_PASSWORD
+              echo "Created a protected .env file for the initial database deployment."
+            fi
 
             PREV_TAG=$(cat .deployed_tag 2>/dev/null || echo "")
             export IMAGE_TAG="${{ needs.build-push.outputs.image-tag }}"
