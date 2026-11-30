@@ -29,15 +29,46 @@ curl http://localhost/api/products
 
 ## Installation using Docker
 
-This production-style setup builds the API and frontend from this checkout and starts PostgreSQL, API, frontend, and Nginx together. Docker Engine and the Docker Compose plugin are required. The explicit Compose file avoids automatically loading the development override.
+This production-style setup builds the API and frontend from this checkout and starts PostgreSQL, API, frontend, and Nginx together. The commands below install Docker Engine and the Docker Compose plugin on Ubuntu 22.04/24.04. The explicit Compose file avoids automatically loading the development override.
+
+```bash
+# Install Docker Engine from Docker's official Ubuntu repository
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+sudo tee /etc/apt/sources.list.d/docker.sources > /dev/null <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo docker compose version
+sudo docker run hello-world
+```
+
+Docker commands below run without `sudo`. Add your account to the Docker group, then sign out and reconnect so the new group membership takes effect. Membership in this group grants root-level privileges.
+
+```bash
+sudo usermod -aG docker "$USER"
+```
+
+After reconnecting, clone the app and create the Compose environment file in the repository root:
 
 ```bash
 git clone https://github.com/ashishpawar11111/ecom-platform.git
 cd ecom-platform
-sudo cp .env.example .env
+cp .env.example .env
 ```
 
-Edit `.env` and replace both password placeholders with the same strong value. Then build and start the stack:
+Edit the root `.env` file and replace both password placeholders with the same strong value. Compose reads this file for the API and PostgreSQL containers, so run Compose commands from the repository root (the directory containing `docker-compose.yml`). Then build and start the stack:
 
 ```bash
 docker compose -f docker-compose.yml up -d --build
@@ -55,6 +86,8 @@ curl -f http://localhost/api/orders
 ```
 
 View logs with `docker compose -f docker-compose.yml logs -f`. Stop the services with `docker compose -f docker-compose.yml down`; this preserves the PostgreSQL data volume. Do not add `-v` unless you intend to delete the database data.
+
+For local API development outside Docker, use the separate API environment template from the API directory: `cd api && cp .env.example .env`. That file is not used by the Docker Compose stack above.
 
 -------------------------------------------------------------------------
 
@@ -87,21 +120,22 @@ npm --version
 Create the service account:
 
 ```bash
-sudo useradd --system --create-home --shell /usr/sbin/nologin ecom
+sudo useradd --system --create-home --home-dir /home/ecom --shell /usr/sbin/nologin ecom
+# Nginx runs as www-data and needs to traverse this directory to serve the frontend.
+sudo chmod 755 /home/ecom
 ```
 
 ### 3. Clone the application and build the frontend
 
 ```bash
-sudo git clone https://github.com/ashishpawar11111/ecom-platform.git /opt/ecom-platform
-sudo chown -R ecom:ecom /opt/ecom-platform
+sudo -u ecom git clone https://github.com/ashishpawar11111/ecom-platform.git /home/ecom/ecom-platform
 
-sudo -u ecom npm ci --omit=dev --prefix /opt/ecom-platform/api
-sudo -u ecom npm ci --prefix /opt/ecom-platform/frontend
-sudo -u ecom npm run build --prefix /opt/ecom-platform/frontend
+sudo -u ecom npm ci --omit=dev --prefix /home/ecom/ecom-platform/api
+sudo -u ecom npm ci --prefix /home/ecom/ecom-platform/frontend
+sudo -u ecom npm run build --prefix /home/ecom/ecom-platform/frontend
 ```
 
-The built site must exist at `/opt/ecom-platform/frontend/dist/index.html`. The Nginx setup script checks for it before changing the active site.
+The built site must exist at `/home/ecom/ecom-platform/frontend/dist/index.html`. The Nginx setup script checks for it before changing the active site.
 
 ### 4. Create the local PostgreSQL database
 
@@ -163,7 +197,7 @@ Wants=network-online.target
 Type=simple
 User=ecom
 Group=ecom
-WorkingDirectory=/opt/ecom-platform/api
+WorkingDirectory=/home/ecom/ecom-platform/api
 EnvironmentFile=/etc/ecom-api.env
 ExecStart=/usr/bin/node src/index.js
 Restart=always
@@ -194,10 +228,10 @@ If startup fails, inspect `sudo journalctl -u ecom-api -n 100 --no-pager` before
 The Docker Nginx config uses Docker DNS names and is not suitable for this host install. The EC2 setup script serves the built frontend, removes Ubuntu's default welcome site, and proxies `/api/` and `/health` to the local API:
 
 ```bash
-sudo APP_ROOT=/opt/ecom-platform \
+sudo APP_ROOT=/home/ecom/ecom-platform \
   API_UPSTREAM=127.0.0.1:3000 \
   SERVER_NAME=_ \
-  bash /opt/ecom-platform/scripts/configure-nginx-site.sh
+  bash /home/ecom/ecom-platform/scripts/configure-nginx-site.sh
 ```
 
 For a domain, replace `_` with the domain and any `www` name, separated by spaces, for example `SERVER_NAME="shop.example.com www.shop.example.com"`. The script runs `nginx -t` and reloads Nginx only after the config passes.
@@ -232,7 +266,7 @@ sudo certbot renew --dry-run
 ### 9. Deploy future application updates
 
 ```bash
-cd /opt/ecom-platform
+cd /home/ecom/ecom-platform
 sudo -u ecom git pull --ff-only
 sudo -u ecom npm ci --omit=dev --prefix api
 sudo -u ecom npm ci --prefix frontend
