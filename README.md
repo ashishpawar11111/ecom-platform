@@ -334,6 +334,8 @@ Nginx does not need a reload when only the frontend files or API code change. Be
 docker compose up          # uses override for dev mode
 npm test --prefix api      # run API tests
 ```
+----------------------------------------------------------------------------------
+
 
 ## Deploy the AWS web infrastructure with Terraform
 
