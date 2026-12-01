@@ -8,7 +8,6 @@ terraform {
     }
   }
 
-  # Values are deliberately supplied by -backend-config. This prevents an
-  # accidental local backend if an environment has not been initialized.
-  /*backend "s3" {}*/
+  # Supply bucket, key, and lock table through -backend-config.
+  backend "s3" {}
 }
