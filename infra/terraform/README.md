@@ -22,8 +22,8 @@ If you set `instance_profile_name`, Terraform does not create its managed instan
 The recommended entry point is Terragrunt. The shared `terragrunt.hcl` creates and then uses the encrypted S3 backend `ecom-terraform-state-<AWS account ID>` and the `ecom-terraform-locks` DynamoDB lock table before it runs the environment. This keeps workload state remote from the first environment run:
 
 ```powershell
-terragrunt -chdir=infra/terraform/envs/dev init
-terragrunt -chdir=infra/terraform/envs/dev plan
+terragrunt --terragrunt-working-dir=infra/terraform/envs/dev init
+terragrunt --terragrunt-working-dir=infra/terraform/envs/dev plan
 ```
 
 `./backends` contains the corresponding reusable state resources for organizations that bootstrap state through a dedicated, already-remote Terraform foundation. Never run the workload root before remote state is initialized.

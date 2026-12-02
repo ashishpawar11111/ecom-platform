@@ -16,8 +16,9 @@ Use an already-running disposable `dev` environment. The supplied dev configurat
 week14/
 ├── ansible.cfg
 ├── requirements.yml
-├── inventory/aws_ec2.yml
-├── group_vars/all.yml
+├── inventory/
+│   ├── aws_ec2.yml
+│   └── group_vars/all.yml
 ├── playbooks/site.yml
 └── roles/os_baseline/
     ├── defaults/main.yml
@@ -28,7 +29,7 @@ week14/
 
 - A disposable dev stack that is already provisioned and whose cloud-init completed.
 - A Linux Ansible control node (WSL2 Ubuntu is suitable), Python 3.12+, Ansible Core 2.20.x for the version studied in Week 14, AWS CLI credentials, and the AWS Session Manager plugin.
-- Ansible's `amazon.aws` collection, plus `boto3` and `botocore` on the control node. Install the collection with the included `requirements.yml`.
+- Ansible's `amazon.aws` and `ansible.posix` collections, plus `boto3` and `botocore` on the control node. Install the collections with the included `requirements.yml`.
 - An AWS identity with `ec2:DescribeInstances` for discovery, SSM session permissions for the target instances, and `s3:GetObject`, `s3:PutObject`, `s3:ListBucket`, `s3:DeleteObject`, and `s3:GetBucketLocation` for a dedicated S3 scratch bucket. Set `ANSIBLE_SSM_BUCKET` to that bucket name. Keep bucket versioning disabled/suspended and do not use the Terraform state bucket for module transfers.
 - The EC2 instances need to be managed by SSM and able to reach SSM and S3. The current Terraform module attaches `AmazonSSMManagedInstanceCore` and the dev network has NAT.
 
@@ -42,25 +43,64 @@ From WSL, change to this folder, create/activate a Python virtual environment, i
 
 ```bash
 cd "/mnt/c/Project/Terraform/Complete DevOps/ecom-platform/phase3-ansible/week14"
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install 'ansible-core==2.20.*' boto3 botocore
 ansible-galaxy collection install -r requirements.yml
-export AWS_PROFILE=default
 export AWS_REGION=us-east-1
 export ANSIBLE_SSM_BUCKET=your-dedicated-scratch-bucket
+# Choose one credential method:
+# Local WSL with a configured named profile:
+export AWS_PROFILE=your-profile
+# EC2 control node with an attached IAM role: run this instead of the line above.
+# unset AWS_PROFILE
 aws sts get-caller-identity
 ```
 
-Use your real AWS profile name and scratch bucket name in your shell session. Keep credentials out of this folder and the repository.
+If this control node is an EC2 instance with an attached IAM role, uncomment `unset AWS_PROFILE` and comment out the profile line. Do not configure long-lived access keys on that instance. Keep credentials out of this folder and the repository.
+
+The Session Manager plugin is a system executable used by Ansible's SSM connection; installing Python packages in `.venv` does not install it. On an Ubuntu control node, install the package for the machine architecture (the `uname -m` output is usually `x86_64` or `aarch64`):
+
+```bash
+case "$(uname -m)" in
+  x86_64) plugin_arch=ubuntu_64bit ;;
+  aarch64|arm64) plugin_arch=ubuntu_arm64 ;;
+  *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+curl -fsSLo /tmp/session-manager-plugin.deb \
+  "https://s3.amazonaws.com/session-manager-downloads/plugin/latest/${plugin_arch}/session-manager-plugin.deb"
+sudo dpkg -i /tmp/session-manager-plugin.deb
+command -v session-manager-plugin
+session-manager-plugin
+```
+
+The last command should report that the plugin was installed successfully. It can be run while `.venv` is active because `dpkg` installs the executable system-wide. Install it on the Ansible control node, not on the managed application instances. [AWS's Ubuntu/Debian installation guide](https://docs.aws.amazon.com/systems-manager/latest/userguide/install-plugin-debian-and-ubuntu.html) has separate packages for x86_64 and ARM64.
+
+The SSM connection variables are in `inventory/group_vars/all.yml`, next to the dynamic inventory source. Ansible loads group variables relative to the inventory source or playbook path; keeping this file under `inventory/group_vars` ensures `ansible_connection: amazon.aws.aws_ssm` is applied to the discovered hosts.
+
+On Linux, the `awscli` apt package may not be available from the configured repositories. AWS CLI is only needed for the `aws sts get-caller-identity` convenience check; the Ansible AWS plugins use `boto3`. If you want the CLI on Ubuntu, use the official AWS CLI v2 installer:
+
+```bash
+sudo apt update
+sudo apt install -y curl unzip
+curl -fsSL https://awscli.amazonaws.com/v2/install.sh -o /tmp/awscliv2-install.sh
+sudo bash /tmp/awscliv2-install.sh --system
+aws --version
+```
+
+With an EC2 instance role and no AWS profile selected, the identity check can also use the installed Python SDK:
+
+```bash
+python -c 'import boto3; print(boto3.client("sts", region_name="us-east-1").get_caller_identity()["Arn"])'
+```
 
 ### 2. Inspect Terraform outputs and discover inventory (15 min)
 
 From the `ecom-platform` directory, inspect the values Terraform owns:
 
 ```bash
-terragrunt -chdir=infra/terraform/envs/dev output -json
+terragrunt --terragrunt-working-dir infra/terraform/envs/dev output -json
 ```
 
 The sensitive output is only a Secrets Manager ARN, but do not save the full output in Git. Compare `nginx_instance_id` and `app_instance_ids` with the IDs returned by Ansible. The inventory filter is limited to running instances whose Name tag begins `dev-ecom-`; the groups are built from the real AWS `Role` and `Tier` tags.
@@ -120,14 +160,14 @@ It should return no matches. The only source of target selection is dynamic inve
 Only do this in an environment you are willing to change. First inspect the plan and confirm that exactly the dev web EC2 instance is being replaced:
 
 ```bash
-terragrunt -chdir=infra/terraform/envs/dev plan \
+terragrunt --terragrunt-working-dir infra/terraform/envs/dev plan \
   -replace='module.compute.aws_instance.web'
 ```
 
 If the plan contains only the intended replacement, apply the replacement:
 
 ```bash
-terragrunt -chdir=infra/terraform/envs/dev apply \
+terragrunt --terragrunt-working-dir infra/terraform/envs/dev apply \
   -replace='module.compute.aws_instance.web'
 ```
 
@@ -144,7 +184,22 @@ Write a short Week 14 decision record in your learning notes:
 - The trust boundary: write access to tags can change which hosts receive privileged Ansible tasks.
 - Why SSM replacement does not produce an SSH host-key warning, and how this lab verifies the replacement instead.
 
-The app environment is a whole stack, not a disposable Week 14-only fleet. Only run `terragrunt -chdir=infra/terraform/envs/dev destroy` if you intend to remove the entire dev VPC, EC2, NAT, RDS, and related resources. Do not destroy a shared or needed environment as part of this lab.
+The app environment is a whole stack, not a disposable Week 14-only fleet. Only run `terragrunt --terragrunt-working-dir infra/terraform/envs/dev destroy` if you intend to remove the entire dev VPC, EC2, NAT, RDS, and related resources. Do not destroy a shared or needed environment as part of this lab.
+
+#### Local control-node cleanup
+
+The local control-node setup does not create EC2 or other infrastructure. To remove only the Week 14 Python virtual environment:
+
+```bash
+deactivate
+cd "/mnt/c/Project/Terraform/Complete DevOps/ecom-platform/phase3-ansible/week14"
+rm -r .venv
+unset ANSIBLE_SSM_BUCKET
+```
+
+The `amazon.aws` collection is installed in Ansible's user collection directory and can be kept for later weeks. Remove it only if you do not plan to reuse it. Ansible normally deletes its SSM transfer objects after each run; check the dedicated scratch bucket before removing it. Delete that bucket only if it was created for this lab and has no other contents. Never remove the Terraform state bucket as part of Week 14 cleanup.
+
+The AWS dev stack is separate from the local virtual environment and remains running after local cleanup. Destroy the dev stack only if the whole environment is disposable and you intend to remove its EC2, VPC, NAT, RDS, and related resources.
 
 ## Acceptance checklist
 

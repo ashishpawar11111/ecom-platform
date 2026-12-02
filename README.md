@@ -24,8 +24,26 @@ docker compose -f docker-compose.yml up -d --build
 # Verify
 curl http://localhost/health
 curl http://localhost/api/products
+
+## Phase Map
+
+| Phase | Weeks  | Focus                           |
+|-------|--------|---------------------------------|
+| 1     | 1–7    | Containerised App + CI          |
+| 2     | 8–13   | Terraform IaC                   |
+| 3     | 14–16  | Ansible Configuration Mgmt      |
+| 4     | 17–24  | Kubernetes + GitOps + SRE       |
+| 5     | 25–28  | Splunk Observability            |
+| 6     | 29–32  | Security, Vault, Backstage IDP  |
+
+## Development
+
+```bash
+docker compose up          # uses override for dev mode
+npm test --prefix api      # run API tests
 ```
-----------------------------------------------------------------------------
+```
+--------------------------------------------------------------------------------
 
 ## Installation using Docker
 
@@ -317,23 +335,6 @@ curl -f http://127.0.0.1/health
 
 Nginx does not need a reload when only the frontend files or API code change. Before updating, record the current commit with `git rev-parse HEAD` so rollback is straightforward.
 
-## Phase Map
-
-| Phase | Weeks  | Focus                           |
-|-------|--------|---------------------------------|
-| 1     | 1–7    | Containerised App + CI          |
-| 2     | 8–13   | Terraform IaC                   |
-| 3     | 14–16  | Ansible Configuration Mgmt      |
-| 4     | 17–24  | Kubernetes + GitOps + SRE       |
-| 5     | 25–28  | Splunk Observability            |
-| 6     | 29–32  | Security, Vault, Backstage IDP  |
-
-## Development
-
-```bash
-docker compose up          # uses override for dev mode
-npm test --prefix api      # run API tests
-```
 ----------------------------------------------------------------------------------
 
 
@@ -362,6 +363,9 @@ Initialize and apply the backend stack. It creates an encrypted, versioned, publ
 ```powershell
 $accountId = (aws sts get-caller-identity --query Account --output text).Trim()
 $stateBucket = "ecom-terraform-state-$accountId"
+OR
+oneliner bash
+stateBucket="ecom-terraform-state-$(aws sts get-caller-identity --query Account --output text)"
 
 terraform -chdir=infra/backends init
 terraform -chdir=infra/backends plan -var="state_bucket_name=$stateBucket" -var="aws_region=us-east-1"
@@ -373,6 +377,8 @@ Review the plan before applying. S3 bucket names are global. If the name is alre
 ### 2. Configure the `dev` remote state
 
 Create `infra/terraform/backend.dev.hcl`. Replace `<account-id>` with the account ID printed in step 1. The lock table name must match the backend stack’s default, `ecom-platform-tf-locks`.
+
+nano infra/terraform/backend.dev.hcl
 
 ```hcl
 bucket         = "ecom-terraform-state-<account-id>"

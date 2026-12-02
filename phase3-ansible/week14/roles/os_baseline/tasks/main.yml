@@ -14,7 +14,7 @@
     state: started
 
 - name: Persist the TCP SYN cookie sysctl setting
-  ansible.builtin.sysctl:
+  ansible.posix.sysctl:
     name: "{{ os_baseline_sysctl_name }}"
     value: "{{ os_baseline_sysctl_value }}"
     state: present
