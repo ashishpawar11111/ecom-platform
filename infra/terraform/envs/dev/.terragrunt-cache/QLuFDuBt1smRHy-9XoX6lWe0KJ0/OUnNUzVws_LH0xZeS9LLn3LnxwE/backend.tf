@@ -2,9 +2,9 @@
 terraform {
   backend "s3" {
     bucket         = "ecom-terraform-state-715841355011"
-    dynamodb_table = "ecom-terraform-locks"
+    dynamodb_table = "ecom-platform-tf-locks"
     encrypt        = true
-    key            = "envs/dev/terraform.tfstate"
+    key            = "dev/terraform.tfstate"
     region         = "us-east-1"
   }
 }

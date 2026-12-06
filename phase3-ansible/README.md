@@ -5,7 +5,7 @@ This folder holds week-by-week Ansible labs tied to the e-commerce application. 
 ## Weeks
 
 - [Week 14: Terraform-aware dynamic inventory and host baseline](week14/README.md)
-- Week 15: roles and Molecule (not started)
+- [Week 15: testable OS and Kubernetes node roles](week15/README.md)
 - Week 16: Terraform-to-Ansible pipeline (not started)
 
 The Week 14 lab uses the existing dev EC2 fleet and its `Role`/`Tier` tags. It does not change Terraform or the application's existing Ansible configuration.

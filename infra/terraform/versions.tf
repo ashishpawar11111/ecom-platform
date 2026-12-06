@@ -8,6 +8,4 @@ terraform {
     }
   }
 
-  # Supply bucket, key, and lock table through -backend-config.
-  backend "s3" {}
 }

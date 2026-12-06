@@ -8,10 +8,11 @@ remote_state {
   }
   config = {
     bucket         = "ecom-terraform-state-${get_aws_account_id()}"
-    key            = "${path_relative_to_include()}/terraform.tfstate"
+    # Match the keys used by the existing Terraform environments: dev/terraform.tfstate, etc.
+    key            = "${replace(path_relative_to_include(), "envs/", "")}/terraform.tfstate"
     region         = "us-east-1"
     encrypt        = true
-    dynamodb_table = "ecom-terraform-locks"
+    dynamodb_table = "ecom-platform-tf-locks"
   }
 }
 

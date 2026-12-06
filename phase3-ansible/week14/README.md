@@ -42,23 +42,46 @@ The project currently uses Ubuntu 22.04, which provides Python 3.10 on the targe
 From WSL, change to this folder, create/activate a Python virtual environment, install the Ansible Core version you pinned for the tracker and the AWS Python SDK, then install the collection:
 
 ```bash
-cd "/mnt/c/Project/Terraform/Complete DevOps/ecom-platform/phase3-ansible/week14"
-python3.12 -m venv .venv
+sudo git clone -b develop https://github.com/ashishpawar11111/ecom-platform.git
+cd ecom-platform/phase3-ansible/week14
+sudo apt update
+sudo apt install -y software-properties-common
+sudo add-apt-repository -y universe
+sudo apt update
+sudo apt install python3-venv
+python3 -m venv .venv
+sudo chown -R "$(id -u):$(id -g)" .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install 'ansible-core==2.20.*' boto3 botocore
 ansible-galaxy collection install -r requirements.yml
+#To Download AWS CLI
+sudo apt update
+sudo apt install -y curl unzip
+curl -fsSL https://awscli.amazonaws.com/v2/install.sh -o /tmp/awscliv2-install.sh
+sudo bash /tmp/awscliv2-install.sh --system
+aws --version
+
+# Configure AWS for this shell session.
+# Attach role SSMroleforec2discoveryforw14practicle custom role created by me on aws. Go to actions on the EC2 using as ansible node and attach the role.
+unset AWS_PROFILE
 export AWS_REGION=us-east-1
-export ANSIBLE_SSM_BUCKET=your-dedicated-scratch-bucket
-# Choose one credential method:
-# Local WSL with a configured named profile:
-export AWS_PROFILE=your-profile
-# EC2 control node with an attached IAM role: run this instead of the line above.
-# unset AWS_PROFILE
 aws sts get-caller-identity
 ```
 
-If this control node is an EC2 instance with an attached IAM role, uncomment `unset AWS_PROFILE` and comment out the profile line. Do not configure long-lived access keys on that instance. Keep credentials out of this folder and the repository.
+Create a dedicated scratch bucket once, if you have not already created one. Save its printed name; the timestamp makes a new name on each run, so do not repeat the creation commands on later logins:
+
+```bash
+export ANSIBLE_SSM_BUCKET="ecom-ansible-ssm-$(aws sts get-caller-identity --query Account --output text)-$(date +%s)"
+aws s3api create-bucket --bucket "$ANSIBLE_SSM_BUCKET" --region "$AWS_REGION"
+aws s3api put-public-access-block \
+  --bucket "$ANSIBLE_SSM_BUCKET" \
+  --public-access-block-configuration \
+  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+echo "$ANSIBLE_SSM_BUCKET"
+```
+
+After logging out or opening a new shell, reactivate `.venv`, set `AWS_REGION`, and export `ANSIBLE_SSM_BUCKET` to the name of that existing bucket. If you no longer have the name, find it in S3 or list buckets with the `ecom-ansible-ssm-<account-id>-` prefix. Do not create a new bucket just to restore the environment variable. If this control node is EC2 with an attached IAM role, leave `AWS_PROFILE` unset and do not configure long-lived access keys. Keep credentials out of this folder and the repository.
 
 The Session Manager plugin is a system executable used by Ansible's SSM connection; installing Python packages in `.venv` does not install it. On an Ubuntu control node, install the package for the machine architecture (the `uname -m` output is usually `x86_64` or `aarch64`):
 
@@ -108,6 +131,12 @@ The sensitive output is only a Secrets Manager ARN, but do not save the full out
 Back in this folder:
 
 ```bash
+# First to update the infra details
+cd home/ubuntu/ecom-platform/phase3-ansible/week14
+ansible-galaxy collection install -r requirements.yml
+ansible-galaxy collection list ansible.posix
+ansible-playbook playbooks/site.yml
+
 ansible-inventory --graph
 ansible-inventory --list
 ```
@@ -131,6 +160,7 @@ The ulimit task writes a PAM limits file for login sessions. It does not change 
 ### 5. Apply and prove idempotence (25 min)
 
 ```bash
+#!/bin/bash
 ANSIBLE_INJECT_FACTS_AS_VARS=false ansible-playbook playbooks/site.yml
 for run in 2 3 4 5; do
   ANSIBLE_INJECT_FACTS_AS_VARS=false ansible-playbook playbooks/site.yml
@@ -157,14 +187,24 @@ It should return no matches. The only source of target selection is dynamic inve
 
 ### 6. Break it and recover safely (20 min)
 
-Only do this in an environment you are willing to change. First inspect the plan and confirm that exactly the dev web EC2 instance is being replaced:
+Only do this in an environment you are willing to change. First check that the active state tracks the existing fleet and database resources:
+
+```bash
+terragrunt --terragrunt-working-dir infra/terraform/envs/dev state list
+```
+
+At minimum, expect `module.compute.aws_instance.web`, `module.compute.aws_instance.app[0]`, `module.rds.aws_db_subnet_group.main`, `module.rds.aws_db_parameter_group.postgres`, and `module.rds.aws_db_instance.main`. If any are missing while the matching AWS resources exist, stop and reconcile the AWS account/backend/state before continuing.
+
+Then inspect the plan and confirm that exactly the dev web EC2 instance is being replaced:
 
 ```bash
 terragrunt --terragrunt-working-dir infra/terraform/envs/dev plan \
   -replace='module.compute.aws_instance.web'
 ```
 
-If the plan contains only the intended replacement, apply the replacement:
+Stop without applying if the plan includes any other create, replace, or destroy action. In particular, an `AlreadyExists` error for the RDS subnet or parameter group means the active Terraform state does not match the AWS resources; first verify the AWS account, Terragrunt backend key, and state entries. Do not delete those RDS groups to make the apply pass.
+
+If the plan contains only the intended web instance replacement, apply it:
 
 ```bash
 terragrunt --terragrunt-working-dir infra/terraform/envs/dev apply \

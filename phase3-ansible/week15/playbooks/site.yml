@@ -1,0 +1,17 @@
+---
+- name: Configure the e-commerce dev EC2 baseline
+  hosts: all
+  become: true
+  gather_facts: true
+
+  pre_tasks:
+    - name: Require a Debian-family target
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['os_family'] == 'Debian'
+        fail_msg: >-
+          This Week 14 lab is written for the Ubuntu AMI used by the e-commerce
+          Terraform stack.
+
+  roles:
+    - os_baseline

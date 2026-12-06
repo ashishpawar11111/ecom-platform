@@ -23,7 +23,7 @@ app_instance_count = 1
 app_port           = 3000
 
 db_instance_class        = "db.t3.micro"
-db_engine_version        = "16.4"
+db_engine_version        = "16.16"
 db_allocated_storage     = 20
 db_backup_retention_days = 1
 

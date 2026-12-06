@@ -342,65 +342,54 @@ Nginx does not need a reload when only the frontend files or API code change. Be
 
 This deployment creates the VPC, public Nginx web server, private Node.js API server, and private PostgreSQL RDS database. The Terraform apply creates all AWS resources in one run. EC2 user data then installs the application and configures Nginx; the site can take several minutes to become available after Terraform reports that the apply is complete.
 
-The commands below are for Windows PowerShell and assume you run them from the repository root (`ecom-platform`). They use `infra/backends` to create the remote state bucket and DynamoDB lock table, then deploy the `dev` environment from `infra/terraform`.
+The commands below use Bash syntax (Git Bash, WSL, or Linux) and assume you run them from the repository root (`ecom-platform`). They use `infra/backends` to create the remote state bucket and DynamoDB lock table, then deploy the `dev` environment through Terragrunt.
 
 ### Prerequisites
 
-- Install Terraform 1.6 or later and the AWS CLI.
+- Install Terraform 1.6 or later, Terragrunt, and the AWS CLI.
 - Configure AWS CLI credentials for an account that can create the listed AWS resources. If you use AWS IAM Identity Center, sign in first with `aws sso login`.
-- Confirm which account the CLI will use:
-
-  ```powershell
-  aws sts get-caller-identity
-  ```
-
-  The account ID returned here is used to make the S3 bucket name unique.
+- Confirm which account the CLI will use with `aws sts get-caller-identity`. The account ID is used to name the S3 state bucket.
 
 ### 1. Create the remote state resources
 
 Initialize and apply the backend stack. It creates an encrypted, versioned, public-access-blocked S3 bucket and a DynamoDB lock table in `us-east-1`.
 
-```powershell
-$accountId = (aws sts get-caller-identity --query Account --output text).Trim()
-$stateBucket = "ecom-terraform-state-$accountId"
-OR
-oneliner bash
-stateBucket="ecom-terraform-state-$(aws sts get-caller-identity --query Account --output text)"
+```bash
+account_id="$(aws sts get-caller-identity --query Account --output text)"
+state_bucket="ecom-terraform-state-${account_id}"
 
 terraform -chdir=infra/backends init
-terraform -chdir=infra/backends plan -var="state_bucket_name=$stateBucket" -var="aws_region=us-east-1"
-terraform -chdir=infra/backends apply -var="state_bucket_name=$stateBucket" -var="aws_region=us-east-1"
+terraform -chdir=infra/backends plan -var="state_bucket_name=${state_bucket}" -var="aws_region=us-east-1"
+terraform -chdir=infra/backends apply -var="state_bucket_name=${state_bucket}" -var="aws_region=us-east-1"
 ```
 
 Review the plan before applying. S3 bucket names are global. If the name is already owned by someone else, choose another unique name and use it in step 2 as well. If the bucket is already yours or contains Terraform state, do not switch names or apply a duplicate create; reuse/import the existing bucket into this backend stack first. Keep `infra/backends/terraform.tfstate` safe; it tracks the bucket and lock table themselves.
 
-### 2. Configure the `dev` remote state
+### 2. Initialize the `dev` Terragrunt environment
 
-Create `infra/terraform/backend.dev.hcl`. Replace `<account-id>` with the account ID printed in step 1. The lock table name must match the backend stack’s default, `ecom-platform-tf-locks`.
+The workload root is managed through Terragrunt. Its `remote_state` configuration generates the S3 backend block and selects the existing `dev/terraform.tfstate` key and `ecom-platform-tf-locks` table. Do not run `terraform -chdir=infra/terraform init -backend-config=backend.dev.hcl`: the Terraform source has no backend block, so Terraform ignores that option and initializes a local backend.
 
-nano infra/terraform/backend.dev.hcl
-
-```hcl
-bucket         = "ecom-terraform-state-<account-id>"
-key            = "dev/terraform.tfstate"
-region         = "us-east-1"
-encrypt        = true
-dynamodb_table = "ecom-platform-tf-locks"
+```bash
+terragrunt --terragrunt-working-dir=infra/terraform/envs/dev init -reconfigure
+terragrunt --terragrunt-working-dir=infra/terraform/envs/dev state list
 ```
 
-Initialize the main stack using that file:
+Before continuing on an existing deployment, confirm that the state list and outputs refer to the deployed resources:
 
-```powershell
-terraform -chdir=infra/terraform init -backend-config=backend.dev.hcl
+```bash
+terragrunt --terragrunt-working-dir=infra/terraform/envs/dev state list
+terragrunt --terragrunt-working-dir=infra/terraform/envs/dev output -json
 ```
 
-If Terraform says it found existing local state, preserve it by migrating it to S3 when prompted. For an earlier local-state deployment that you intend to keep, you can run `terraform -chdir=infra/terraform init -migrate-state -backend-config=backend.dev.hcl`.
+`-reconfigure` selects the configured backend; it does not migrate state from a different key. Do not paste sensitive outputs into Git or public messages.
+
+If `terragrunt state list` reports `No state file was found!` for an existing deployment, stop here and do not plan, apply, or destroy. The configured S3 key is empty; locate the previous state object or a valid backup first. Do not restore a local `.tfstate.backup` until its resource IDs match the live deployment.
 
 ### 3. Plan and deploy `dev`
 
-```powershell
-terraform -chdir=infra/terraform plan -var-file=environments/dev.tfvars -out=dev.tfplan
-terraform -chdir=infra/terraform apply dev.tfplan
+```bash
+terragrunt --terragrunt-working-dir=infra/terraform/envs/dev plan
+terragrunt --terragrunt-working-dir=infra/terraform/envs/dev apply
 ```
 
 The plan includes the VPC, NAT gateway, EC2 instances, RDS database, networking rules, and instance roles. Review it before applying. Terraform outputs the Nginx public IP and DNS name when the apply completes.
@@ -413,4 +402,4 @@ If the app is not ready after several minutes, connect to the Nginx instance wit
 
 ### Destroying resources
 
-To remove the `dev` application infrastructure while retaining remote state, run `terraform -chdir=infra/terraform destroy -var-file=environments/dev.tfvars`. Keep the backend bucket and lock table as long as you need the state. Do not destroy `infra/backends` as routine cleanup: the bucket contains Terraform state, and its versioning means it must be deliberately emptied before AWS can delete it.
+To remove the `dev` application infrastructure while retaining remote state, run `terragrunt --terragrunt-working-dir=infra/terraform/envs/dev destroy`. Keep the backend bucket and lock table as long as you need the state. Do not destroy `infra/backends` as routine cleanup: the bucket contains Terraform state, and its versioning means it must be deliberately emptied before AWS can delete it.

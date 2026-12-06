@@ -4,7 +4,7 @@ This root composes the reusable `vpc`, `ec2`, and `rds` modules into a three-tie
 
 `Internet -> Nginx EC2 (public subnet) -> Node.js EC2 instances (private subnets) -> RDS PostgreSQL (private subnets)`.
 
-The main stack always uses an S3 backend with DynamoDB locking. It has no local-backend configuration.
+The main stack uses an S3 backend with DynamoDB locking configured by Terragrunt. Run the workload environments through Terragrunt so it can generate the backend configuration without duplicating it in the Terraform source.
 
 On its first boot, Terraform-created instances configure this repository's actual runtime:
 
@@ -19,30 +19,30 @@ If you set `instance_profile_name`, Terraform does not create its managed instan
 
 ## Bootstrap remote state once
 
-The recommended entry point is Terragrunt. The shared `terragrunt.hcl` creates and then uses the encrypted S3 backend `ecom-terraform-state-<AWS account ID>` and the `ecom-terraform-locks` DynamoDB lock table before it runs the environment. This keeps workload state remote from the first environment run:
+Use the repository-level `infra/backends` stack to create the encrypted S3 state bucket and `ecom-platform-tf-locks` DynamoDB table once; see the root README. Then run workload environments through Terragrunt. The shared `terragrunt.hcl` selects that bucket and lock table and generates the backend block for Terraform:
+
+The backend keys intentionally preserve the existing environment layout: `dev/terraform.tfstate`, `staging/terraform.tfstate`, and `prod/terraform.tfstate`. The Terragrunt config removes the `envs/` prefix from each environment path to select those keys. Before changing the backend key, confirm the active state list and outputs match the deployed resources; changing the key can make an existing stack appear unmanaged.
 
 ```powershell
-terragrunt --terragrunt-working-dir=infra/terraform/envs/dev init
+terragrunt --terragrunt-working-dir=infra/terraform/envs/dev init -reconfigure
 terragrunt --terragrunt-working-dir=infra/terraform/envs/dev plan
 ```
 
-`./backends` contains the corresponding reusable state resources for organizations that bootstrap state through a dedicated, already-remote Terraform foundation. Never run the workload root before remote state is initialized.
+The separate `infra/terraform/backends` directory is not part of this Terragrunt workflow. Never run the workload root before the repository-level `infra/backends` remote state resources are initialized.
 
 ## Deploy an environment
 
 1. `admin_cidr_blocks` is empty by default, so no SSH rule is created. Use SSM Session Manager for administration. Add a trusted `/32` public IP only if SSH is explicitly required; the applied value is shown in the `admin_cidr_blocks` output. The default AMI is Canonical's current Ubuntu 22.04 image resolved through AWS Systems Manager; set `ami_id` only when you need an approved custom AMI.
 2. Set `app_repository_url`, `app_git_ref`, and (when DNS is ready) `domain_name` in `environments/<environment>.tfvars`. The supplied repository URL matches this project's `origin`; confirm it is the intended deployment source.
 3. Confirm the selected VPC CIDR does not overlap existing networks and that the selected AWS account can create an Elastic IP, NAT gateway, EC2 roles, RDS, and Secrets Manager resources.
-4. Initialize, plan, and apply:
-2. Copy `backend.hcl.example` outside the repository, set its bucket and an environment-specific `key`, then initialize and apply:
+4. From the repository root, review and apply the environment plan:
 
 ```powershell
-terraform -chdir=infra/terraform init -backend-config=C:/secure/backend.dev.hcl
-terraform -chdir=infra/terraform plan -var-file=environments/dev.tfvars -out=dev.tfplan
-terraform -chdir=infra/terraform apply dev.tfplan
-terraform -chdir=infra/terraform output -json | Set-Content infra/ansible/inventory/tf_outputs.json
+terragrunt --terragrunt-working-dir=infra/terraform/envs/dev plan
+terragrunt --terragrunt-working-dir=infra/terraform/envs/dev apply
 ```
 
+When working in another environment, replace `dev` with its directory name.
 The `nginx_public_ip` output is an Elastic IP. Point the DNS A record for `domain_name` to it after the apply, then configure a TLS certificate (for example, Certbot on the Nginx host or an ACM certificate behind an ALB). Terraform intentionally does not obtain a public certificate before DNS ownership is established.
 
 ## Verify a deployment
@@ -50,7 +50,7 @@ The `nginx_public_ip` output is an Elastic IP. Point the DNS A record for `domai
 Use Session Manager instead of opening SSH:
 
 ```powershell
-aws ssm start-session --target (terraform -chdir=infra/terraform output -raw nginx_instance_id)
+aws ssm start-session --target (terragrunt --terragrunt-working-dir=infra/terraform/envs/dev output -raw nginx_instance_id)
 ```
 
 On an API host, inspect bootstrap and service logs:
