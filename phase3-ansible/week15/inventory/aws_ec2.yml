@@ -5,14 +5,18 @@ regions:
 
 filters:
   instance-state-name: running
-  tag:Name: dev-ecom-*
+  tag:Name: week15-*
+  tag:Role: week15-test
 
 hostnames:
   - tag:Name
 
 compose:
-  # The SSM connection plugin needs the EC2 instance ID as its target.
+  # SSM targets the disposable Week 15 instance by instance ID.
   ansible_host: instance_id
+
+groups:
+  week15_test: ec2_tags.Role == 'week15-test'
 
 keyed_groups:
   - prefix: role

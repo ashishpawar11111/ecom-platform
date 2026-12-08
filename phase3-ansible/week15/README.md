@@ -10,6 +10,12 @@ Use one **separate, disposable Ubuntu EC2** for the real-host scenario. Do not c
 
 The test instance is only a node-preparation target. Do not install kubelet or join it to a cluster in this lab. The repo does not currently define an EKS or kubeadm cluster. The final kubeadm preflight is a local readiness check after installing a pinned kubeadm minor, not an application deployment.
 
+## What is already in this Week 15 folder
+
+This folder starts from the Week 14 scaffolding you copied: `ansible.cfg`, `requirements.yml`, SSM group variables, the `aws_ec2` inventory source, `playbooks/site.yml`, and a partial `roles/base_os` role. The inventory and playbook have been narrowed to instances tagged `Name=week15-*` and `Role=week15-test`; the playbook also requires exactly one match. This prevents a normal run from selecting the app's `dev-ecom-*` fleet.
+
+The existing `base_os` role has defaults and tasks for chrony, auditd, a sysctl, and PAM limits. Its service tasks can be skipped in the container scenario with `base_os_manage_services: false`; the real EC2 run keeps the default `true`. The `roles/base_os/molecule/container` directory exists but has no scenario files yet. The `container_runtime` and `k8s_node_prep` roles, their argument specs, and the EC2 Molecule scenario still need to be added. Continue from these files; do not copy the Week 14 playbook or its broad `dev-ecom-*` inventory filter over them.
+
 ## Pre-read (about 72 min)
 
 Read these before building. The book reference in the tracker is to Jeff Geerling's *Ansible for DevOps*, Chapter 13, “Testing and CI for Ansible Content”; use it for test strategy only, since its Molecule examples predate the current driver packaging.
@@ -26,7 +32,7 @@ Before starting implementation, answer the tracker’s three prompts in your not
 
 - WSL2 Ubuntu or another Linux Ansible control node; Python 3.12+ for the Week 14 Ansible Core 2.20 environment.
 - Docker Engine for the container scenario.
-- AWS credentials and the AWS CLI for the real-host scenario. The temporary EC2 must be SSM managed and reachable from the control node through the SSM connection; use a dedicated SSM transfer bucket as in [Week 14](../week14/README.md).
+- AWS credentials and the AWS CLI for the Molecule EC2 scenario. Its driver normally connects over SSH, so use a reachable subnet and restrict TCP/22 to the control node's current public IP (/32), or configure an approved SSM connection. For direct `ansible-playbook playbooks/site.yml` runs through this folder's inventory, the test instance must be SSM managed and `ANSIBLE_SSM_BUCKET` must name the dedicated transfer bucket from [Week 14](../week14/README.md).
 - A deliberate cost limit: create only one `t3.small` test instance, reuse the existing dev network, and terminate the instance at the end. Do not create a NAT gateway, EIP, RDS, or a second VPC for this lab.
 
 From this directory, prepare an isolated control-node environment:
@@ -39,7 +45,7 @@ python -m pip install --upgrade pip
 python -m pip install 'ansible-core==2.20.*' boto3 botocore molecule ansible-lint
 ```
 
-Before installing collections, create `requirements.yml` in this folder. Start with the `amazon.aws` and `ansible.posix` entries from the Week 14 requirements, and add `community.docker` at a version supported by the selected Molecule Docker plugin. Pin the versions you resolve; the EC2 Molecule driver may also require an AWS collection, so include the collection named by that driver's current documentation.
+`requirements.yml` is already present from Week 14 and currently contains `amazon.aws` 12.0.0 plus `ansible.posix`. Review it and add `community.docker` at a version supported by the selected Molecule Docker plugin. Pin the versions you resolve; the EC2 Molecule driver may also require an AWS collection, so include the collection named by that driver's current documentation.
 
 Install Molecule's current Docker and EC2 drivers from `molecule-plugins` (the old standalone driver packages can conflict), plus the Ansible collections used by the roles:
 
@@ -55,21 +61,22 @@ Record the exact Molecule and `molecule-plugins` versions in `requirements.txt` 
 
 ## Target layout
 
-Create this structure. Put a scenario in place before writing the corresponding role tasks so the expected behavior guides the implementation.
+The first files below already exist. Complete the missing pieces while keeping this isolated Week 15 layout. For any new role, put its scenario in place before writing its tasks so the expected behavior guides the implementation.
 
 ```text
 week15/
 ├── ansible.cfg
 ├── requirements.yml
 ├── requirements.txt
+├── inventory/
+│   ├── aws_ec2.yml                 # filtered to the single Week 15 tag
+│   └── group_vars/all.yml          # SSM connection variables
 ├── playbooks/site.yml
 ├── roles/
 │   ├── base_os/{defaults,meta,tasks}/
-│   │   └── molecule/container/
+│   │   └── molecule/container/     # directory exists; add scenario files
 │   ├── container_runtime/{defaults,meta,tasks}/
-│   └── k8s_node_prep/{defaults,meta,tasks}/
-│       └── molecule/ec2/
-└── inventory/                  # local/temporary; do not commit live host data
+│   └── k8s_node_prep/{defaults,meta,tasks,molecule/ec2}/
 ```
 
 Keep these roles inside `phase3-ansible/week15`. Do not edit the production playbooks or the existing roles under `ansible/` and `infra/ansible/` for this exercise.
@@ -78,9 +85,9 @@ Keep these roles inside `phase3-ansible/week15`. Do not edit the production play
 
 ### 1. Write the scenarios first (18 min)
 
-For `base_os`, create `roles/base_os/molecule/container/molecule.yml` and its converge and verify playbooks. Use the current Docker driver from `molecule-plugins`. Target one pinned Ubuntu image, run as root, and enable only the privileges needed by the test. This scenario checks role argument validation, rendered files, and idempotence; it must not claim to test real kernel state.
+For `base_os`, create `roles/base_os/molecule/container/molecule.yml` and its converge and verify playbooks. Use the current Docker driver from `molecule-plugins`. Target one pinned Ubuntu image, run as root, and enable only the privileges needed by the test. Set `base_os_manage_services: false` in this scenario because the test container does not run systemd. This scenario checks role argument validation, rendered files, and idempotence; it must not claim to test real kernel state.
 
-For the real-host layer, create an `ec2` scenario for `k8s_node_prep` (and converge the other two roles in the same play). Configure it to create **one** Ubuntu test instance, tag it `Role=week15-test`, use the smallest suitable instance type, and destroy it in Molecule's teardown. Set subnet, region, and instance profile through environment variables. Restrict any SSH ingress to the control node if the chosen driver uses SSH; never open port 22 to `0.0.0.0/0`. If using the repo's SSM connection pattern, make the inventory resolve only the `week15-test` tag and confirm it contains exactly one instance before applying privileged tasks.
+For the real-host layer, create an `ec2` scenario for `k8s_node_prep` (and converge the other two roles in that scenario's `converge.yml`). The Molecule EC2 driver provides its own one-host scenario inventory, so its `converge.yml` can use `hosts: all` within that scenario. Configure it to create **one** Ubuntu test instance, tag it `Name=week15-molecule-test` and `Role=week15-test`, use the smallest suitable instance type, and destroy it in Molecule's teardown. Set subnet and region through environment variables. The standalone `ansible.cfg` inventory uses SSM and filters on both tags; it is for direct `site.yml` runs, not the EC2 driver's generated scenario inventory. Restrict SSH ingress to the control node if using SSH; never open port 22 to `0.0.0.0/0`.
 
 Write verification expectations before implementation:
 
@@ -92,13 +99,13 @@ Molecule's idempotence action converges a second time and checks Ansible's chang
 
 ### 2. Build the role contracts (8 min)
 
-For each role, add `defaults/main.yml`, `meta/argument_specs.yml`, and `tasks/main.yml`. Define only supported inputs in defaults and validate them through the role argument spec. Keep tunable values out of task bodies. Use fully qualified module names and `ansible_facts[...]` for facts.
+For `base_os`, retain the existing `defaults/main.yml` and `tasks/main.yml`, and add `meta/argument_specs.yml`. Create `defaults`, `meta/argument_specs.yml`, and `tasks/main.yml` for the two missing roles. Define only supported inputs in defaults and validate them through each role's argument spec. Keep tunable values out of task bodies. Use fully qualified module names and `ansible_facts[...]` for facts.
 
 Document each role's purpose and boundaries in `meta/main.yml` or a short role README. Keep dependencies explicit; do not rely on a task having run earlier just because the master playbook currently lists roles in a particular order.
 
 ### 3. Implement `base_os` (16 min)
 
-Implement convergent tasks for:
+Review and complete the existing convergent tasks for:
 
 1. Require a supported Debian-family target.
 2. Install and enable `chrony` and `auditd`.
@@ -126,7 +133,7 @@ Use idempotent Ansible modules where available. For a command needed to inspect 
 
 ### 6. Wire the playbook and run the container layer (10 min)
 
-Create `playbooks/site.yml` to apply the three roles in order to a host explicitly selected for the Week 15 test. Default the test inventory to empty or a local throwaway target; do not fall back to `hosts: all` against the Week 14 dynamic inventory.
+Update the existing `playbooks/site.yml` to apply all three roles in order to the `week15_test` inventory group. Its dynamic inventory filter requires both `Name=week15-*` and `Role=week15-test`; the play also asserts there is exactly one matching instance. Do not change the play to `hosts: all` or restore the Week 14 `dev-ecom-*` filter.
 
 ```bash
 cd roles/base_os
@@ -138,23 +145,24 @@ ansible-playbook --syntax-check playbooks/site.yml
 
 If the container scenario is green, inspect its verify output and confirm it makes no claim about swap, loaded kernel modules, or the host kernel's sysctl state.
 
-### 7. Run, verify, and clean up the single-EC2 layer (13 min plus reboot time)
+### 7. Run and verify the single-EC2 layer (13 min plus reboot time)
 
-Set scenario-specific AWS values in the current shell. Use the existing dev VPC and a subnet/instance profile that allow SSM connectivity; do not reuse the Terraform state bucket for Ansible file transfers.
+Set scenario-specific AWS values in the current shell. Reuse the dev VPC and choose a subnet reachable from the control node (or reachable through SSM if you configure the driver for SSM); do not reuse the Terraform state bucket for Ansible file transfers.
 
 ```bash
 export AWS_REGION=us-east-1
 export MOLECULE_EC2_SUBNET_ID=<dev-subnet-id>
-export MOLECULE_EC2_INSTANCE_PROFILE=<ssm-instance-profile>
 ```
 
-Use the actual variables required by your selected EC2 driver version. Review its plan or creation parameters before the first run. Confirm exactly one test instance will be created and tagged before allowing the privileged converge. Then run:
+Use the actual variables required by your selected EC2 driver version. If you use the direct SSM inventory instead of the driver's SSH connection, attach an SSM instance profile and export `ANSIBLE_SSM_BUCKET` to the existing dedicated Week 14 bucket. Review the driver's creation parameters before the first run. Confirm exactly one test instance will be created and tagged before allowing the privileged converge. Then run:
 
 ```bash
+cd roles/k8s_node_prep
 molecule test -s ec2
+cd ../..
 ```
 
-The scenario must reboot the host before final verification. After reboot, verify with remote commands as well as Molecule's report:
+The scenario must reboot the host before final verification. Express the checks below as Ansible command/assert tasks in `roles/k8s_node_prep/molecule/ec2/verify.yml`; Molecule runs that playbook before its final destroy action, so the instance is still available. These are the equivalent commands to check on the test host, not shell lines to paste directly into the YAML file:
 
 ```bash
 swapon --show
@@ -164,11 +172,19 @@ systemctl is-active containerd
 grep -n 'SystemdCgroup = true' /etc/containerd/config.toml
 ```
 
-An empty first command and successful checks for the remaining four are the expected result. Install a pinned kubeadm minor from its matching `pkgs.k8s.io` repository only after recording the OS preparation result. Run the matching `kubeadm` preflight check as a readiness check; do not run `kubeadm init` or join a cluster. If preflight needs a runtime endpoint, pass containerd's CRI socket explicitly.
+An empty first command and successful checks for the remaining four are the expected result. Install a pinned kubeadm minor from its matching `pkgs.k8s.io` repository only after recording the OS preparation result. Run the matching `kubeadm` preflight check as a readiness check; do not run `kubeadm init` or join a cluster. If preflight needs a runtime endpoint, pass containerd's CRI socket explicitly. The Molecule EC2 driver generally connects over SSH; the standalone Week 15 inventory remains SSM based. Keep SSH restricted to the control node, or adapt the driver to your approved SSM workflow.
 
 ## Break-it / recovery
 
-In the container scenario, add a deliberately non-idempotent `shell` task without `creates` or `changed_when: false`. Run `molecule idempotence -s container` and capture the failure. Replace it with a state-based module or correct change reporting, then rerun the scenario.
+In the container scenario, add a deliberately non-idempotent `shell` task without `creates` or `changed_when: false`. Run it from the role directory and capture the failure:
+
+```bash
+cd roles/base_os
+molecule idempotence -s container
+cd ../..
+```
+
+Replace it with a state-based module or correct change reporting, then rerun the scenario.
 
 On the EC2 scenario, remove the managed modules-load file and reboot the throwaway host. Verify that the reboot check catches missing persistence. Restore the role, rerun Molecule, and confirm the file, loaded modules, and sysctls survive reboot. Never perform this break-it step on the ecom web/API hosts.
 
@@ -176,7 +192,9 @@ On the EC2 scenario, remove the managed modules-load file and reboot the throwaw
 
 Add version-pin and `apt-mark hold` tasks for containerd and, after adding it from a pinned `pkgs.k8s.io` minor repository, kubelet and kubeadm. Add an EC2 scenario check that records installed versions, simulates or attempts an available package upgrade, and proves the held versions do not move. Document the explicit maintenance step that unholds, upgrades, validates, and re-holds the packages so security updates still have a planned path.
 
-Let `molecule test -s ec2` run its destroy action. If the run was interrupted, inspect the AWS console/CLI for `Role=week15-test` and terminate only the instance created for this scenario.
+## Cleanup
+
+Let the `molecule test -s ec2` run (started from `roles/k8s_node_prep`) finish its destroy action. If it was interrupted, inspect the AWS console/CLI for `Role=week15-test` and terminate only the instance created for this scenario.
 
 1. Confirm no test EC2, EIP, security group, key pair, or scratch resources remain. Do not delete the shared VPC, NAT gateway, RDS database, Terraform state bucket, or resources tagged for the ecom application.
 2. Remove the local virtual environment and temporary inventory when finished:
@@ -185,7 +203,7 @@ Let `molecule test -s ec2` run its destroy action. If the run was interrupted, i
    deactivate
    cd /mnt/c/Project/Terraform/Complete\ DevOps/ecom-platform/phase3-ansible/week15
    rm -rf .venv inventory/.cache
-   unset MOLECULE_EC2_SUBNET_ID MOLECULE_EC2_INSTANCE_PROFILE
+   unset MOLECULE_EC2_SUBNET_ID ANSIBLE_SSM_BUCKET
    ```
 
 3. Keep installed Ansible collections if you will use them again. Delete the SSM scratch bucket only if you created it for this lab, verified it contains no needed objects, and it is not versioned. Keep secrets and live inventory output out of the repository.

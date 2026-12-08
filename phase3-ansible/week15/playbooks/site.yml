@@ -1,17 +1,24 @@
 ---
-- name: Configure the e-commerce dev EC2 baseline
-  hosts: all
+- name: Configure the disposable Week 15 test instance
+  hosts: week15_test
   become: true
   gather_facts: true
 
   pre_tasks:
+    - name: Require exactly one Week 15 test instance
+      ansible.builtin.assert:
+        that:
+          - groups['week15_test'] | length == 1
+        fail_msg: >-
+          Refusing to configure hosts unless dynamic inventory contains exactly
+          one instance tagged Role=week15-test and Name=week15-*.
+
     - name: Require a Debian-family target
       ansible.builtin.assert:
         that:
           - ansible_facts['os_family'] == 'Debian'
         fail_msg: >-
-          This Week 14 lab is written for the Ubuntu AMI used by the e-commerce
-          Terraform stack.
+          This Week 15 practice targets an Ubuntu-based disposable EC2 instance.
 
   roles:
-    - os_baseline
+    - base_os

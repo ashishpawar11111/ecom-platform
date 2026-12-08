@@ -1,33 +1,39 @@
 ---
-- name: Install chrony
+- name: Install chrony and auditd
   ansible.builtin.apt:
-    name: chrony
+    name:
+      - chrony
+      - auditd
     state: present
     update_cache: true
     cache_valid_time: 3600
   when: ansible_facts['os_family'] == 'Debian'
 
-- name: Enable and start chrony
+- name: Enable and start chrony and auditd
   ansible.builtin.service:
-    name: chrony
+    name: "{{ item }}"
     enabled: true
     state: started
+  loop:
+    - chrony
+    - auditd
+  when: base_os_manage_services | bool
 
 - name: Persist the TCP SYN cookie sysctl setting
   ansible.posix.sysctl:
-    name: "{{ os_baseline_sysctl_name }}"
-    value: "{{ os_baseline_sysctl_value }}"
+    name: "{{ base_os_sysctl_name }}"
+    value: "{{ base_os_sysctl_value }}"
     state: present
     reload: true
 
 - name: Configure PAM nofile limits for login sessions
   ansible.builtin.copy:
-    dest: "{{ os_baseline_limits_path }}"
+    dest: "{{ base_os_limits_path }}"
     owner: root
     group: root
     mode: "0644"
     content: |
-      # Managed by Ansible Week 14 practice.
+      # Managed by Ansible Week 15 practice.
       # These limits apply to PAM login sessions, not systemd services.
-      * soft nofile {{ os_baseline_nofile_limit }}
-      * hard nofile {{ os_baseline_nofile_limit }}
+      * soft nofile {{ base_os_nofile_limit }}
+      * hard nofile {{ base_os_nofile_limit }}
